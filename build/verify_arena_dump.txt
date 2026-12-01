@@ -1,0 +1,7 @@
+arena parts: 41
+arena parts at origin: 0
+parts outside bounds: 0
+floor samples: 1200, gaps: 0
+spawn at: 0, 1.5, 65, neutral: true
+torch PointLights: 8
+checks: 47, failures: 0
