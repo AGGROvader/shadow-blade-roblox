@@ -36,6 +36,14 @@ Through **code**: Roblox game passes and developer products.
 Everything is earnable by playing. **No pay-to-win, no paywall, no energy
 timer.** The shop sells cosmetics only.
 
+## THE $1 RULE
+
+- Every money mechanic in this project risks at most $1-scale stakes.
+  Losing the whole pot is acceptable by design — it only costs $1.
+- Every mechanic must be able to pay out more than its buy-in ($1 in
+  must be able to return more than $1).
+- No mechanic may require risking more than $1 to play.
+
 ## Rules (hard)
 
 - **No live trading, no wagers, no real-money trading — ever.**

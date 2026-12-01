@@ -3,6 +3,12 @@
 Profit path: Roblox game passes and developer products (cosmetics, 2x coins,
 exclusive blades). No pay-to-win, no trading, no wagers.
 
+## THE $1 RULE
+
+Every money mechanic risks at most $1-scale stakes, so losing the whole
+pot is acceptable by design. Every mechanic must be able to pay out more
+than its buy-in. No mechanic may require risking more than $1 to play.
+
 ## v0.1 — Scaffold (this commit)
 
 - Public repo, charter, full design spec.
