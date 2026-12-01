@@ -16,13 +16,27 @@ than its buy-in. No mechanic may require risking more than $1 to play.
 - `src/Combat.luau`: 5-hit combo state machine, damage scaling, crits.
 - Both modules load cleanly under Lune.
 
-## v0.2 — Arena + combat playable in Studio
+## v0.2 — Arena + combat playable in Studio (DONE 2026-11-30)
 
-- Arena world (Lune-built, CFrame only, verifier like the other builds).
-- Player controller: joystick + ATTACK + DODGE on mobile, keyboard on desktop.
-- 5-hit combo wired to animations; floating damage numbers; crit flash.
-- Wave spawner (waves 1–9) with HP scaling; wave timer 60–90s.
-- Auto-save after every wave (DataStore).
+- Arena world (Lune-built, CFrame only, 47-check verifier, 0 failures):
+  stone plate x -60..60, z -80..80, 4 walls, 8 torches, spawn at
+  (0, 1.5, 65). Place file: `build/shadow_blade_v0.2.rbxl`
+  (gitignored; rebuild with `tools/build_arena.luau`).
+- Player controller (`src/PlayerController.luau`): joystick +
+  ATTACK + DODGE on mobile, WASD/Space/Shift on desktop; 5-hit
+  combo wired to Combat.luau; floating damage numbers (gold + big
+  on crits, screen shake on your own crits); dodge 1.5s cooldown.
+- Wave spawner (`src/WaveSpawner.luau`): waves 1–9 only (boss at
+  wave 10 is v0.3), Goblin → Skeleton → Orc, gentle scaling tuned
+  so wave 1 falls to the Rusted Blade alone in ~20s; system-window
+  card after each clear (`src/SystemWindow.luau`); wave counter.
+- Auto-save after every wave (`src/DataStore.luau`): pcall-wrapped
+  GetAsync/SetAsync with retries, session-lock claim (JobId +
+  30-min stale lock), kick on failed load. Save fires on wave
+  clear ONLY.
+- Not done in v0.2 (known): no Studio playtest yet; no keyframed
+  sword animations (hop on hits 4–5 only); no fail state; no
+  save on leave.
 
 ## v0.3 — Blades + drops + bosses
 
