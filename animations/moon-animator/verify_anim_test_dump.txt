@@ -1,0 +1,8 @@
+rig body parts: 16
+all rig part sizes/CFrames match build math: true
+Motor6Ds: 16
+all joints link correctly and satisfy the joint equation: true
+LeftFoot bottom y = 0
+RightFoot bottom y = 0
+blade tip y = 0.0744735717773437
+checks: 78, failures: 0
