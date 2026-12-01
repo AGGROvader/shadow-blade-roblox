@@ -1,11 +1,18 @@
 # Agent loop
 
-A GitHub-hosted reviewer/polisher for Shadow Blade. The loop is:
+A GitHub-hosted look & feel reviewer for Shadow Blade. It watches the game
+and critiques how it looks and feels — it does not review code. Code
+checking code does not help with view or feel, so the agent's job is the
+player's eye: layout, juice, pacing, vibe.
 
-1. GitHub's runner reviews a commit against the design spec (docs/DESIGN.md)
-   using GitHub Models' free tier and files the critique as an issue.
-2. Navi's builder agents fix from that issue.
-3. Re-run the workflow to re-review.
+The loop is:
+
+1. The builder commits gameplay frames alongside the build. GitHub's
+   runner shows the frames to a vision model (GitHub Models' free tier)
+   next to the design spec (docs/DESIGN.md) and files the critique as
+   an issue.
+2. Navi's builder agents fix the feel from that issue.
+3. Re-run the workflow with fresh frames to re-review.
 
 No paid API key is needed. The repo is public, so Actions minutes are free.
 GitHub Models' free tier has rate limits — if a run hits one, it waits 60s,
@@ -15,12 +22,49 @@ retries once, then fails soft; just re-run it later.
 
 Actions tab → "Agent loop" → Run workflow.
 
-- `target`: commit SHA to review (default: HEAD, the latest commit).
-- `scope`: paths to review (default: src/).
+- `frames`: folder of gameplay frames to review (default:
+  `docs/playtest/frames`).
+- `context`: design spec to judge against (default: `docs/DESIGN.md`).
 
-The workflow opens an issue titled `Agent review: <short SHA>` with the
-label `agent-review`. The issue body ends with the model used and a note that
-it is an automated review.
+The workflow opens an issue titled `Look & feel review: <short SHA>` with
+the label `agent-review`. The issue lists the frames reviewed and ends with
+the model used and a note that it is an automated visual review.
+
+If the frames folder is missing or empty, the run fails fast with:
+
+`No gameplay frames found in <folder> — commit frames first, see docs/AGENT-LOOP.md`
+
+and makes no API call.
+
+## Frames convention
+
+Frames live in `docs/playtest/frames/*.png`, one frame per moment, named
+by the moment they capture:
+
+- `title.png` — title screen
+- `combat.png` — mid-fight, combo in progress
+- `damage-numbers.png` — damage numbers and crits on screen
+- `summon.png` — the spin wheel / blade reveal
+- `wave-complete.png` — the post-wave system window card
+- `arena-overview.png`, `arena-corridor.png`, … — arena shots from the
+  Roblox build (wide view, approach corridors, landmarks)
+
+Rules for frames:
+
+- Portrait phone captures — the game is portrait-only, and the review
+  judges what a player sees on a phone.
+- Keep each frame under ~1 MB so the review payload stays small.
+- The workflow reviews at most 6 frames per run, in filename order; if
+  there are more, it says so in the issue and reviews the first 6.
+- Only PNGs are picked up (`.png`, case-insensitive).
+
+## How frames get there
+
+Frames are committed by the builder alongside the build — screenshots
+taken from the running game, not mockups. The v0.2 arena work produces
+the first frames: arena shots from the Roblox build, then combat frames
+once the player controller and wave spawner are in. A review run is only
+worth doing once the frames show the real game.
 
 ## Setup (owner's hand only)
 
@@ -43,6 +87,6 @@ Without the secret, the workflow fails fast with:
 
 - GitHub Actions minutes are free on public repos.
 - GitHub Models free tier is rate-limited; the workflow retries once after 60s
-  on a 429, then fails soft.
+  on a 429, then fails soft. The vision model is `openai/gpt-4o`.
 - The workflow is manual-only (workflow_dispatch). No schedule, no push/PR
   trigger.

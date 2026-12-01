@@ -1,23 +1,26 @@
 name: Agent loop
 
-# GitHub-hosted reviewer/polisher for Shadow Blade.
+# GitHub-hosted look & feel reviewer for Shadow Blade.
 # Manual only (workflow_dispatch) in v1: no push/PR/schedule triggers.
 # Runs on GitHub's runners (free minutes on this public repo) and calls
-# GitHub Models' free tier — no paid API key needed.
-# Flow: review a commit against docs/DESIGN.md -> file the critique as an
-# issue -> Navi's builder agents fix from it -> re-run to re-review.
+# GitHub Models' free tier (vision model) — no paid API key needed.
+# Flow: builder commits gameplay frames -> runner shows them to a vision
+# model alongside docs/DESIGN.md -> critique filed as an issue ->
+# Navi's builder agents fix the feel -> re-run to re-review.
+# This is NOT a code review: code checking code does not help with view
+# or feel. The agent watches the game and critiques what the player sees.
 
 on:
   workflow_dispatch:
     inputs:
-      target:
-        description: 'Commit SHA to review (default: HEAD)'
+      frames:
+        description: 'Folder of gameplay frames to review (default: docs/playtest/frames)'
         required: false
-        default: 'HEAD'
-      scope:
-        description: 'Paths to review (default: src/)'
+        default: 'docs/playtest/frames'
+      context:
+        description: 'Design spec to judge against (default: docs/DESIGN.md)'
         required: false
-        default: 'src/'
+        default: 'docs/DESIGN.md'
 
 permissions:
   contents: read
@@ -27,8 +30,8 @@ jobs:
   review:
     runs-on: ubuntu-latest
     env:
-      TARGET: ${{ inputs.target }}
-      SCOPE: ${{ inputs.scope }}
+      FRAMES_DIR: ${{ inputs.frames }}
+      CONTEXT_FILE: ${{ inputs.context }}
     steps:
       - name: Check out
         uses: actions/checkout@v4
@@ -44,51 +47,65 @@ jobs:
             exit 1
           fi
 
-      - name: Gather review bundle
+      - name: Gather gameplay frames
         id: gather
         run: |
           mkdir -p "$RUNNER_TEMP/agent-loop"
-          git show --format= -- "$TARGET" -- $SCOPE > "$RUNNER_TEMP/agent-loop/diff.txt" || true
-          if [ "$(wc -c < "$RUNNER_TEMP/agent-loop/diff.txt")" -gt 12000 ]; then
-            head -c 12000 "$RUNNER_TEMP/agent-loop/diff.txt" > "$RUNNER_TEMP/agent-loop/diff.trunc"
-            {
-              echo ""
-              echo "[TRUNCATED: diff exceeded 12,000 characters; review covers the first 12,000 characters only]"
-            } >> "$RUNNER_TEMP/agent-loop/diff.trunc"
-            mv "$RUNNER_TEMP/agent-loop/diff.trunc" "$RUNNER_TEMP/agent-loop/diff.txt"
+          if [ ! -f "$CONTEXT_FILE" ]; then
+            echo "Design context file not found: $CONTEXT_FILE"
+            exit 1
           fi
-          if [ ! -s "$RUNNER_TEMP/agent-loop/diff.txt" ]; then
-            echo "diff_empty=true" >> "$GITHUB_OUTPUT"
-            echo "No changes in scope ($SCOPE) for target $TARGET — nothing to review."
-          else
-            echo "diff_empty=false" >> "$GITHUB_OUTPUT"
+          if [ ! -d "$FRAMES_DIR" ]; then
+            echo "No gameplay frames found in $FRAMES_DIR — commit frames first, see docs/AGENT-LOOP.md"
+            exit 1
           fi
-          git ls-files -- $SCOPE > "$RUNNER_TEMP/agent-loop/files.txt" || true
+          mapfile -t FRAMES < <(find "$FRAMES_DIR" -maxdepth 1 -type f -iname '*.png' | sort)
+          if [ "${#FRAMES[@]}" -eq 0 ]; then
+            echo "No gameplay frames found in $FRAMES_DIR — commit frames first, see docs/AGENT-LOOP.md"
+            exit 1
+          fi
+          printf '%s\n' "${FRAMES[@]}" > "$RUNNER_TEMP/agent-loop/frames.txt"
+          echo "frame_count=${#FRAMES[@]}" >> "$GITHUB_OUTPUT"
+          echo "Found ${#FRAMES[@]} frame(s) in $FRAMES_DIR."
 
-      - name: Call GitHub Models
-        if: steps.gather.outputs.diff_empty != 'true'
+      - name: Call GitHub Models (vision)
         env:
           GH_MODELS_TOKEN: ${{ secrets.GH_MODELS_TOKEN }}
         run: |
-          SYSTEM_PROMPT=$(cat prompts/polisher.md)
-          SPEC=$(cat docs/DESIGN.md)
-          FILE_LIST=$(cat "$RUNNER_TEMP/agent-loop/files.txt")
-          DIFF=$(cat "$RUNNER_TEMP/agent-loop/diff.txt")
+          SYSTEM_PROMPT=$(cat prompts/look-feel.md)
+          SPEC=$(cat "$CONTEXT_FILE")
+          FRAME_LIST=$(cat "$RUNNER_TEMP/agent-loop/frames.txt")
+          mapfile -t FRAMES < "$RUNNER_TEMP/agent-loop/frames.txt"
+          CAP=6
+          INCLUDED=${#FRAMES[@]}
+          CAPPED=false
+          if [ "$INCLUDED" -gt "$CAP" ]; then
+            INCLUDED=$CAP
+            CAPPED=true
+          fi
           jq -n \
             --arg system "$SYSTEM_PROMPT" \
             --arg spec "$SPEC" \
-            --arg files "$FILE_LIST" \
-            --arg diff "$DIFF" \
-            --arg target "$TARGET" \
+            --arg frames "$FRAME_LIST" \
+            --arg context "$CONTEXT_FILE" \
+            --argjson capped "$CAPPED" \
             '{
-              model: "openai/gpt-4o-mini",
+              model: "openai/gpt-4o",
               temperature: 0.2,
               max_tokens: 2000,
               messages: [
                 {role: "system", content: $system},
-                {role: "user", content: ("TARGET COMMIT: " + $target + "\n\nDESIGN SPEC (docs/DESIGN.md):\n" + $spec + "\n\nFILES IN SCOPE:\n" + $files + "\n\nDIFF TO REVIEW:\n" + $diff)}
+                {role: "user", content: ([{type: "text", text: ("DESIGN SPEC (" + $context + "):\n" + $spec + "\n\nGAMEPLAY FRAMES (in display order):\n" + $frames + "\n\n" + (if $capped then "NOTE: only the first 6 frames in this list are attached as images; judge only those 6." else "All frames in this list are attached as images." end))}])}
               ]
             }' > "$RUNNER_TEMP/agent-loop/payload.json"
+          for F in "${FRAMES[@]:0:$CAP}"; do
+            B64=$(base64 -w0 "$F")
+            jq --arg b64 "$B64" \
+              '.messages[1].content += [{type: "image_url", image_url: {url: ("data:image/png;base64," + $b64)}}]' \
+              "$RUNNER_TEMP/agent-loop/payload.json" > "$RUNNER_TEMP/agent-loop/payload.tmp"
+            mv "$RUNNER_TEMP/agent-loop/payload.tmp" "$RUNNER_TEMP/agent-loop/payload.json"
+          done
+          echo "Payload built: $INCLUDED frame(s) attached."
 
           call_models() {
             curl -s -w "\n%{http_code}" \
@@ -117,18 +134,26 @@ jobs:
             echo "$BODY" | head -c 2000
             exit 1
           fi
-          echo "$BODY" | jq -r '.choices[0].message.content' > "$RUNNER_TEMP/agent-loop/review.md"
+          REVIEW=$(echo "$BODY" | jq -r '.choices[0].message.content // empty')
+          if [ -z "$REVIEW" ]; then
+            echo "GitHub Models returned no review text"
+            echo "$BODY" | head -c 2000
+            exit 1
+          fi
+          printf '%s\n' "$REVIEW" > "$RUNNER_TEMP/agent-loop/review.md"
           echo "Review received ($(wc -c < "$RUNNER_TEMP/agent-loop/review.md") characters)."
 
-      - name: File review issue
-        if: steps.gather.outputs.diff_empty != 'true'
+      - name: File look & feel issue
         run: |
-          SHORT_SHA=$(git rev-parse --short "$TARGET")
+          SHORT_SHA=$(git rev-parse --short HEAD)
           {
+            echo "Frames reviewed:"
+            sed 's/^/- /' "$RUNNER_TEMP/agent-loop/frames.txt"
+            echo ""
             cat "$RUNNER_TEMP/agent-loop/review.md"
             echo ""
             echo "---"
-            echo "Model: openai/gpt-4o-mini — automated review by the agent loop."
+            echo "Model: openai/gpt-4o — automated visual review by the agent loop."
           } > "$RUNNER_TEMP/agent-loop/issue-body.md"
           gh label create agent-review --color "0E8A16" --description "Automated agent-loop review" 2>/dev/null || true
-          gh issue create --title "Agent review: $SHORT_SHA" --body-file "$RUNNER_TEMP/agent-loop/issue-body.md" --label agent-review
+          gh issue create --title "Look & feel review: $SHORT_SHA" --body-file "$RUNNER_TEMP/agent-loop/issue-body.md" --label agent-review
