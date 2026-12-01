@@ -157,7 +157,7 @@ function SystemWindow.showWaveClear(stats)
 	end
 	if goal then
 		if stats.NextWave == 1 then
-			goal.Text = "Next goal: the waves begin again, harder. The boss waits at wave 10."
+			goal.Text = "Next goal: the waves begin again, harder."
 		else
 			goal.Text = "Next goal: survive wave " .. tostring(stats.NextWave) .. "."
 		end

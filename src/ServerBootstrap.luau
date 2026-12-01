@@ -63,6 +63,15 @@ local function onPlayerAdded(player)
 		player:Kick("Could not load your Shadow Blade save. Check your connection and rejoin.")
 		return
 	end
+	-- Load race guard: claimLock/loadProfile can take seconds, and
+	-- the player may have left while they were in flight. If
+	-- PlayerRemoving already ran, assigning profiles[userId] here
+	-- would leave the heartbeat loop refreshing a departed player's
+	-- lock forever. Bail out and release the lock instead.
+	if player.Parent == nil then
+		DataStore.releaseLock(player.UserId)
+		return
+	end
 	profiles[player.UserId] = profile
 	comboStates[player.UserId] = Combat.newState()
 	setAttributes(player, profile)

@@ -183,8 +183,11 @@ end
 -- session. False means another live server holds it (or the store
 -- is unreachable after retries) — the caller must kick the player,
 -- never let them play on a profile that could overwrite a real save.
-function DataStore.claimLock(userId: number): boolean
-	local jobId = game.JobId
+-- jobIdOverride is a test seam (defaults to game.JobId): under Lune
+-- a required module caches the game.JobId import after its first
+-- read, so tests pass the JobId explicitly instead of mutating it.
+function DataStore.claimLock(userId: number, jobIdOverride: string?): boolean
+	local jobId = jobIdOverride or game.JobId
 	local ok = retry("claimLock", function()
 		return getStore():UpdateAsync(lockKey(userId), function(old)
 			if DataStore.lockIsStale(old, os.time()) or DataStore.lockOwnedByUs(old, jobId) then
@@ -220,15 +223,21 @@ end
 
 -- Release the lock at session end (save + unlock atomically is
 -- handled by the caller saving first, then calling this).
-function DataStore.releaseLock(userId: number)
-	local jobId = game.JobId
+-- Uses RemoveAsync, NOT UpdateAsync returning nil: in Roblox a nil
+-- return from an UpdateAsync transform CANCELS the write and leaves
+-- the stored value unchanged, so the old UpdateAsync shape was a
+-- no-op and the lock survived until its 30-minute TTL expired.
+-- Guarded read-then-remove: only delete when the lock is ours, so
+-- one server can never delete another server's live lock.
+function DataStore.releaseLock(userId: number, jobIdOverride: string?)
+	local jobId = jobIdOverride or game.JobId
 	pcall(function()
-		getStore():UpdateAsync(lockKey(userId), function(old)
-			if DataStore.lockOwnedByUs(old, jobId) then
-				return nil -- delete the lock
-			end
-			return nil
+		local readOk, current = pcall(function()
+			return getStore():GetAsync(lockKey(userId))
 		end)
+		if readOk and DataStore.lockOwnedByUs(current, jobId) then
+			getStore():RemoveAsync(lockKey(userId))
+		end
 	end)
 end
 

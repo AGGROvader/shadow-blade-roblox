@@ -276,6 +276,12 @@ local function runWave(wave, cycle)
 		end
 		if now - waveStartTime > WaveSpawner.WAVE_TIME_TARGET_MAX * 3 then
 			warn("[ShadowBlade WaveSpawner] wave " .. wave .. " exceeded 3x max target; forcing clear")
+			-- Destroy the stragglers first: the next runWave reassigns
+			-- `enemies = {}`, which would orphan live models in the arena.
+			for _, enemy in ipairs(enemies) do
+				enemy.Model:Destroy()
+			end
+			enemies = {}
 			break
 		end
 		task.wait(0.05)
