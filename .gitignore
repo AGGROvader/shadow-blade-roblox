@@ -1,0 +1,20 @@
+# Build outputs (never commit a built place file)
+*.rbxl
+*.rbxlx
+*.rbxm
+
+# Local secrets / credentials (never commit)
+*.secret
+*secret*.txt
+*secret*.json
+.env
+.env.*
+credentials*.json
+
+# Lune / Rojo local state
+.lune/
+default.project.json
+
+# OS noise
+.DS_Store
+Thumbs.db
