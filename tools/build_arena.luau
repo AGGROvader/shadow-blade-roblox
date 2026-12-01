@@ -1,7 +1,7 @@
--- build_arena.luau — Shadow Blade v0.2 arena + game systems build.
+-- build_arena.luau — Shadow Blade v0.3 arena + game systems build.
 -- Local build only — NOT published, nothing flipped public.
 -- Loads the dungeon donor place read-only, strips every container,
--- and rebuilds it as the Shadow Blade arena with all v0.2 systems
+-- and rebuilds it as the Shadow Blade arena with all v0.3 systems
 -- embedded. Every part is placed via CFrame ONLY (Lune 0.11.1
 -- silently drops BasePart.Position on serialize).
 --
@@ -17,11 +17,13 @@
 --     Atmosphere haze. Medieval stage-1 look (DESIGN.md).
 --
 -- Embedded systems (sources read from src/, single source of truth):
---   ReplicatedStorage/ShadowBlade: Blades, Combat, SystemWindow
---     (ModuleScripts) + Remotes (AttackPressed, DamageNumber,
---     WaveStarted, WaveCleared).
---   ServerScriptService/ShadowBlade: DataStore, WaveSpawner
---     (ModuleScripts) + ShadowBladeServer (Script, bootstrap).
+--   ReplicatedStorage/ShadowBlade: Blades, Combat, SystemWindow,
+--     CheatMenu (ModuleScripts) + Remotes (AttackPressed,
+--     DamageNumber, WaveStarted, WaveCleared, CheatAction,
+--     CheatState).
+--   ServerScriptService/ShadowBlade: DataStore, WaveSpawner,
+--     CheatHandler (ModuleScripts) + ShadowBladeServer (Script,
+--     bootstrap).
 --   StarterPlayerScripts: PlayerController (LocalScript).
 --   ServerStorage: EnemyTemplate (shadow-blob enemy model).
 
@@ -40,7 +42,7 @@ local Font = roblox.Font
 
 local ROOT = "workspace/roblox-pilot/experiences/shadow-blade-roblox"
 local INPUT_PATH = "workspace/user/files/dungeon_dispo.rbxl"
-local OUTPUT_PATH = ROOT .. "/build/shadow_blade_v0.2.rbxl"
+local OUTPUT_PATH = ROOT .. "/build/shadow_blade_v0.3.rbxl"
 
 local function fail(msg)
 	error("BUILD FAILED: " .. msg, 2)
@@ -65,17 +67,21 @@ end
 local bladesSrc = readSrc("Blades.luau")
 local combatSrc = readSrc("Combat.luau")
 local systemWindowSrc = readSrc("SystemWindow.luau")
+local cheatMenuSrc = readSrc("CheatMenu.luau")
 local playerControllerSrc = readSrc("PlayerController.luau")
 local serverBootstrapSrc = readSrc("ServerBootstrap.luau")
 local dataStoreSrc = readSrc("DataStore.luau")
 local waveSpawnerSrc = readSrc("WaveSpawner.luau")
+local cheatHandlerSrc = readSrc("CheatHandler.luau")
 checkSyntax(bladesSrc, "Blades")
 checkSyntax(combatSrc, "Combat")
 checkSyntax(systemWindowSrc, "SystemWindow")
+checkSyntax(cheatMenuSrc, "CheatMenu")
 checkSyntax(playerControllerSrc, "PlayerController")
 checkSyntax(serverBootstrapSrc, "ServerBootstrap")
 checkSyntax(dataStoreSrc, "DataStore")
 checkSyntax(waveSpawnerSrc, "WaveSpawner")
+checkSyntax(cheatHandlerSrc, "CheatHandler")
 
 -- CFrame-only rule: no 3D ".Position = Vector3..." assignments in
 -- our own sources. (GuiObject .Position = UDim2 is fine — the Lune
@@ -84,10 +90,12 @@ for label, src in pairs({
 	Blades = bladesSrc,
 	Combat = combatSrc,
 	SystemWindow = systemWindowSrc,
+	CheatMenu = cheatMenuSrc,
 	PlayerController = playerControllerSrc,
 	ServerBootstrap = serverBootstrapSrc,
 	DataStore = dataStoreSrc,
 	WaveSpawner = waveSpawnerSrc,
+	CheatHandler = cheatHandlerSrc,
 }) do
 	if src:find("%.Position%s*=%s*Vector3") then
 		fail("CFrame-only violation in " .. label .. ": found a .Position = Vector3 assignment")
@@ -356,11 +364,12 @@ end
 addModule(shared, "Blades", bladesSrc)
 addModule(shared, "Combat", combatSrc)
 addModule(shared, "SystemWindow", systemWindowSrc)
+addModule(shared, "CheatMenu", cheatMenuSrc)
 
 local remotes = Instance.new("Folder")
 remotes.Name = "Remotes"
 remotes.Parent = shared
-for _, remoteName in ipairs({ "AttackPressed", "DamageNumber", "WaveStarted", "WaveCleared" }) do
+for _, remoteName in ipairs({ "AttackPressed", "DamageNumber", "WaveStarted", "WaveCleared", "CheatAction", "CheatState" }) do
 	local r = Instance.new("RemoteEvent")
 	r.Name = remoteName
 	r.Parent = remotes
@@ -371,6 +380,7 @@ serverFolder.Name = "ShadowBlade"
 serverFolder.Parent = serverScriptService
 addModule(serverFolder, "DataStore", dataStoreSrc)
 addModule(serverFolder, "WaveSpawner", waveSpawnerSrc)
+addModule(serverFolder, "CheatHandler", cheatHandlerSrc)
 local serverScript = Instance.new("Script")
 serverScript.Name = "ShadowBladeServer"
 serverScript.Source = serverBootstrapSrc

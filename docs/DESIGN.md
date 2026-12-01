@@ -105,7 +105,7 @@ Profit path (Roblox): game passes and developer products — cosmetics,
 
 For the player, not on the main screen.
 
-- Open it by tapping the version number on the title screen **5 times fast**.
+- Open it by tapping the build version label in the top-left corner **10 times**.
   No visible button anywhere else.
 - UNLOCK ALL BLADES: one tap unlocks all 12 elemental blades at Legendary tier.
 - COINS: buttons for +10,000, +1,000,000, and infinite coins.

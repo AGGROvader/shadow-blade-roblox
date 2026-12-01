@@ -3,8 +3,10 @@
 -- One bootstrap Script; everything else is a ModuleScript.
 -- Wires: DataStore profiles + session locks, WaveSpawner, the
 -- Attack remote (server-authoritative combo + damage via Combat),
--- and the DamageNumber broadcast. Auto-save fires on wave clear
--- ONLY (WaveSpawner calls DataStore.saveProfile then).
+-- the DamageNumber broadcast, and the CheatHandler (hidden testing
+-- menu — server-authoritative, session-only cheat state).
+-- Auto-save fires on wave clear ONLY (WaveSpawner calls
+-- DataStore.saveProfile then); cheat profile changes save at once.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -15,6 +17,7 @@ local Combat = require(shadowBlade:WaitForChild("Combat"))
 local Blades = require(shadowBlade:WaitForChild("Blades"))
 local DataStore = require(script.Parent:WaitForChild("DataStore"))
 local WaveSpawner = require(script.Parent:WaitForChild("WaveSpawner"))
+local CheatHandler = require(script.Parent:WaitForChild("CheatHandler"))
 
 local remotes = shadowBlade:WaitForChild("Remotes")
 local attackRemote = remotes:WaitForChild("AttackPressed")
@@ -133,7 +136,8 @@ attackRemote.OnServerEvent:Connect(function(player, _clientHitNumber)
 	lastAttackAt[player.UserId] = now
 
 	local baseDamage = Blades.damageAtLevel(blade, profile.Level, rarity)
-	local result = Combat.attack(state, now, baseDamage, profile.Level, 1, false)
+	local cheat = CheatHandler.getStateFor(player.UserId)
+	local result = Combat.attack(state, now, baseDamage, profile.Level, cheat.damageMult, cheat.oneHitKills)
 	local enemy = WaveSpawner.applyDamage(player, result.damage)
 	if not enemy then
 		return -- swing hit air; no number, no damage
@@ -145,7 +149,24 @@ attackRemote.OnServerEvent:Connect(function(player, _clientHitNumber)
 	player:SetAttribute("Level", profile.Level)
 end)
 
--- ---------- start the waves ----------
+-- ---------- start the waves + the cheat handler ----------
+
+-- CheatHandler first: it owns the live cheat-states table that
+-- WaveSpawner reads for god mode.
+CheatHandler.init({
+	profiles = profiles,
+	setAttributes = setAttributes,
+	saveProfile = function(player, profile)
+		local ok = DataStore.saveProfile(player.UserId, profile)
+		if ok then
+			setAttributes(player, profile)
+		end
+		return ok
+	end,
+	waveSpawner = WaveSpawner,
+	blades = Blades,
+	dataStore = DataStore,
+})
 
 local template = ServerStorage:WaitForChild("EnemyTemplate")
 WaveSpawner.init({
@@ -165,6 +186,7 @@ WaveSpawner.init({
 		end
 		return ok
 	end,
+	cheatStates = CheatHandler.getCheatStates(),
 })
 
 print("[ShadowBlade] server up — waves 1-9, auto-save on wave clear")

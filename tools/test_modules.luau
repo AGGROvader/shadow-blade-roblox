@@ -1,8 +1,10 @@
--- test_modules.luau — Shadow Blade module test suite (v0.2 fix round).
+-- test_modules.luau — Shadow Blade module test suite (v0.3 fix round).
 -- Runs under Lune: `lune run tools/test_modules.luau` from the repo root.
 -- Covers: Blades damage, Combat 5-hit combo, WaveSpawner scaling,
 -- XP progression waves 1-8, DataStore reconcile + session-lock
--- lifecycle (claim -> release -> re-claim by a different JobId).
+-- lifecycle (claim -> release -> re-claim by a different JobId),
+-- CheatMenu tap state machine + multiplier snapping, CheatHandler
+-- validation + snapshot/restore, WaveSpawner cheat hooks.
 -- No Roblox services: DataStore runs against a fake in-memory store
 -- that mirrors real DataStore semantics — crucially, an UpdateAsync
 -- transform returning nil CANCELS the write (the v0.2 releaseLock bug).
@@ -11,6 +13,8 @@
 local Blades = require("../src/Blades")
 local Combat = require("../src/Combat")
 local WaveSpawner = require("../src/WaveSpawner")
+local CheatMenu = require("../src/CheatMenu")
+local CheatHandler = require("../src/CheatHandler")
 
 local checks = 0
 local failures = 0
@@ -68,6 +72,57 @@ check("formatDamage 999 -> '999'", Combat.formatDamage(999) == "999")
 check("formatDamage 12500 -> '12.5K'", Combat.formatDamage(12500) == "12.5K")
 check("formatDamage 3400000 -> '3.4M'", Combat.formatDamage(3400000) == "3.4M")
 check("formatDamage 2100000000 -> '2.1B'", Combat.formatDamage(2100000000) == "2.1B")
+
+-- ---------- CheatMenu: tap state machine ----------
+
+local taps = CheatMenu.newTapState()
+local openedAtNine = false
+local t = 1.0
+for _ = 1, 9 do
+	if CheatMenu.recordTap(taps, t) then
+		openedAtNine = true
+	end
+	t += 0.1 -- inside the 3s window
+end
+check("9 taps inside the window do not open the cheat menu", openedAtNine == false)
+check("the 10th tap opens the cheat menu", CheatMenu.recordTap(taps, t) == true)
+-- After opening, the count resets: one more tap is just tap 1.
+check("the count resets after opening", CheatMenu.recordTap(taps, t + 0.1) == false)
+
+-- Window expiry: taps 3s+ apart restart the count.
+local taps2 = CheatMenu.newTapState()
+CheatMenu.recordTap(taps2, 1.0)
+CheatMenu.recordTap(taps2, 1.5)
+check("tap window expiry resets the count",
+	(function()
+		CheatMenu.recordTap(taps2, 10.0) -- 8.5s idle, past the 3s window
+		return taps2.count == 1
+	end)())
+check("a tap exactly at the window edge still counts",
+	(function()
+		local s = CheatMenu.newTapState()
+		CheatMenu.recordTap(s, 1.0)
+		CheatMenu.recordTap(s, 4.0) -- exactly 3s later, not past it
+		return s.count == 2
+	end)())
+
+-- ---------- CheatMenu: multiplier snapping ----------
+
+check("snapMultiplier(1) = 1", CheatMenu.snapMultiplier(1) == 1)
+check("snapMultiplier(3) = 2", CheatMenu.snapMultiplier(3) == 2)
+check("snapMultiplier(7) = 5", CheatMenu.snapMultiplier(7) == 5)
+check("snapMultiplier(8) = 10", CheatMenu.snapMultiplier(8) == 10)
+check("snapMultiplier(20) = 25", CheatMenu.snapMultiplier(20) == 25)
+check("snapMultiplier(60) = 50", CheatMenu.snapMultiplier(60) == 50)
+check("snapMultiplier(200) clamps to 100", CheatMenu.snapMultiplier(200) == 100)
+check("snapMultiplier(0) clamps to 1", CheatMenu.snapMultiplier(0) == 1)
+check("snapMultiplier of a non-number is 1", CheatMenu.snapMultiplier("x10") == 1)
+
+check("CheatMenu.newState defaults: x1, all toggles off",
+	(function()
+		local s = CheatMenu.newState()
+		return s.damageMult == 1 and s.oneHitKills == false and s.godMode == false and s.infiniteCoins == false
+	end)())
 
 -- ---------- WaveSpawner scaling ----------
 
@@ -200,6 +255,125 @@ check("release by the owner removes the lock key", lockValue() == nil)
 -- A different server can now claim immediately — no 30-min wait.
 check("server B re-claims immediately after A's release",
 	DataStore.claimLock(USER, "server-B") == true)
+
+-- ---------- CheatHandler: state + validation ----------
+
+check("CheatHandler.newState defaults: x1, toggles off, no snapshot",
+	(function()
+		local s = CheatHandler.newState()
+		return s.damageMult == 1 and s.oneHitKills == false and s.godMode == false and s.infiniteCoins == false and s.snapshot == nil
+	end)())
+check("CheatHandler.MAX_LEVEL is 99", CheatHandler.MAX_LEVEL == 99)
+
+check("validation rejects SkipWave 10", CheatHandler.validateAction("SkipWave", 10) == false)
+check("validation rejects SkipWave 0", CheatHandler.validateAction("SkipWave", 0) == false)
+check("validation rejects a fractional wave", CheatHandler.validateAction("SkipWave", 2.5) == false)
+check("validation accepts SkipWave 5", CheatHandler.validateAction("SkipWave", 5) == true)
+check("validation rejects multiplier 3", CheatHandler.validateAction("SetDamageMult", 3) == false)
+check("validation rejects multiplier 7", CheatHandler.validateAction("SetDamageMult", 7) == false)
+check("validation accepts multiplier 25", CheatHandler.validateAction("SetDamageMult", 25) == true)
+check("validation rejects an unknown action", CheatHandler.validateAction("GiveAdmin", nil) == false)
+check("validation accepts AddCoins 10000", CheatHandler.validateAction("AddCoins", 10000) == true)
+check("validation accepts AddCoins 'infinite'", CheatHandler.validateAction("AddCoins", "infinite") == true)
+check("validation rejects AddCoins 500", CheatHandler.validateAction("AddCoins", 500) == false)
+check("validation rejects a non-boolean god-mode toggle",
+	CheatHandler.validateAction("SetGodMode", "yes") == false)
+
+-- ---------- CheatHandler: snapshot / restore round-trip ----------
+
+local fakeDeps = {
+	blades = Blades,
+	skipWave = function(wave)
+		return WaveSpawner.skipToWave(wave)
+	end,
+	bossRush = function()
+		return WaveSpawner.requestBossRush()
+	end,
+}
+
+check("snapshot/restore round-trip on a DataStore profile",
+	(function()
+		local p = DataStore.newProfile()
+		p.Level = 5
+		p.Coins = 500
+		table.insert(p.OwnedBlades, { Id = "stormfang_katana", Rarity = "Rare" })
+		local snap = CheatHandler.deepCopy(p)
+		p.Level = 99
+		p.Coins = 999999
+		p.OwnedBlades = {}
+		CheatHandler.restoreProfile(p, snap)
+		return p.Level == 5 and p.Coins == 500 and #p.OwnedBlades == 2 and p.OwnedBlades[2].Id == "stormfang_katana"
+	end)())
+
+check("MaxLevel sets 99/0 and ResetCheats restores the snapshot",
+	(function()
+		local p = DataStore.newProfile()
+		local s = CheatHandler.newState()
+		local ok1, _, changed1 = CheatHandler.applyAction(s, p, "MaxLevel", nil, fakeDeps)
+		if not (ok1 and changed1 and p.Level == 99 and p.XP == 0) then
+			return false
+		end
+		if s.snapshot == nil or s.snapshot.Level ~= 1 then
+			return false
+		end
+		local ok2, _, changed2 = CheatHandler.applyAction(s, p, "ResetCheats", nil, fakeDeps)
+		return ok2 and changed2 and p.Level == 1 and p.XP == 0 and s.damageMult == 1 and s.snapshot == nil
+	end)())
+
+check("UnlockAllBlades unlocks all 12 at Legendary",
+	(function()
+		local p = DataStore.newProfile()
+		local s = CheatHandler.newState()
+		local ok, _, _ = CheatHandler.applyAction(s, p, "UnlockAllBlades", nil, fakeDeps)
+		if not ok or #p.OwnedBlades ~= 13 then
+			return false
+		end
+		for _, blade in ipairs(Blades.ALL) do
+			local found = false
+			for _, entry in ipairs(p.OwnedBlades) do
+				if entry.Id == blade.Id and entry.Rarity == "Legendary" then
+					found = true
+					break
+				end
+			end
+			if not found then
+				return false
+			end
+		end
+		return true
+	end)())
+
+check("AddCoins 'infinite' sets the flag and the big balance",
+	(function()
+		local p = DataStore.newProfile()
+		local s = CheatHandler.newState()
+		local ok, _, _ = CheatHandler.applyAction(s, p, "AddCoins", "infinite", fakeDeps)
+		return ok and s.infiniteCoins == true and p.Coins == CheatHandler.INFINITE_COINS
+	end)())
+
+check("a rejected action changes nothing and takes no snapshot",
+	(function()
+		local p = DataStore.newProfile()
+		local s = CheatHandler.newState()
+		local ok, _, changed = CheatHandler.applyAction(s, p, "SkipWave", 10, fakeDeps)
+		return ok == false and changed == false and p.Level == 1 and s.snapshot == nil
+	end)())
+
+-- ---------- WaveSpawner cheat hooks ----------
+
+check("skipToWave rejects wave 10", WaveSpawner.skipToWave(10) == false)
+check("skipToWave accepts wave 5 and records it",
+	(function()
+		local ok, _ = WaveSpawner.skipToWave(5)
+		return ok == true and WaveSpawner.getPendingSkip() == 5
+	end)())
+check("skipToWave target is visible to getState (same local, not a global)",
+	WaveSpawner.getState().PendingSkip == 5)
+check("requestBossRush says the boss lands in v0.3",
+	(function()
+		local ok, msg = WaveSpawner.requestBossRush()
+		return ok == false and msg == "wave-10 boss lands in v0.3"
+	end)())
 
 -- ---------- summary ----------
 

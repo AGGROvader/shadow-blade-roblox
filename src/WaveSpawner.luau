@@ -86,9 +86,40 @@ function WaveSpawner.waveCoinReward(wave: number): number
 	return 40 + wave * 20
 end
 
+-- ---------- cheat hooks (hidden testing menu) ----------
+
+-- Declared here, BEFORE skipToWave/getPendingSkip: those functions
+-- must capture this same local that runWave/waveLoop/getState read.
+-- (It used to be declared below them, so they wrote a global and the
+-- live loop never saw the skip — the menu said "Skipping…" and
+-- nothing happened.)
+local pendingSkipWave = nil -- set by skipToWave(); honored by the loop
+
+-- Jump straight to a wave. If a wave is active, the runWave loop
+-- breaks early after destroying the remaining live enemies; the
+-- waveLoop then starts the target wave with the cycle unchanged.
+-- Returns (ok, notice) — no crash on a bad wave number.
+function WaveSpawner.skipToWave(wave: number)
+	if type(wave) ~= "number" or wave ~= math.floor(wave) or wave < 1 or wave > WaveSpawner.MAX_WAVE then
+		return false, "Wave must be a whole number from 1 to " .. tostring(WaveSpawner.MAX_WAVE)
+	end
+	pendingSkipWave = wave
+	return true, "Skipping to wave " .. tostring(wave) .. "…"
+end
+
+-- Boss rush: no boss exists until v0.3, so this never spawns
+-- anything — it just says so clearly instead of crashing.
+function WaveSpawner.requestBossRush()
+	return false, "wave-10 boss lands in v0.3"
+end
+
+function WaveSpawner.getPendingSkip()
+	return pendingSkipWave
+end
+
 -- ---------- Roblox-only below (never runs under Lune) ----------
 
-local ctx = nil -- set by init(): { remotes, profiles, template, saveProfile }
+local ctx = nil -- set by init(): { remotes, profiles, template, saveProfile, cheatStates }
 local enemies = {} -- live enemy records
 local currentWave = 0
 local currentCycle = 1
@@ -239,7 +270,14 @@ local function moveEnemies(dt)
 				end
 				if target.Distance <= WaveSpawner.ATTACK_RANGE and (os.clock() - enemy.LastAttackAt) >= WaveSpawner.ATTACK_COOLDOWN then
 					enemy.LastAttackAt = os.clock()
-					target.Humanoid:TakeDamage(enemy.Damage)
+					-- God mode (hidden testing menu): the cheat state
+					-- table is shared live with CheatHandler, so this
+					-- read always sees the current flag.
+					local cheatStates = ctx and ctx.cheatStates
+					local cheatState = cheatStates and cheatStates[target.Player.UserId]
+					if not (cheatState and cheatState.godMode) then
+						target.Humanoid:TakeDamage(enemy.Damage)
+					end
 				end
 			end
 		end
@@ -271,6 +309,15 @@ local function runWave(wave, cycle)
 			end
 		end
 		moveEnemies(dt)
+		-- Cheat skip: break the wave early after destroying the
+		-- remaining live enemies; the waveLoop picks up the target.
+		if pendingSkipWave then
+			for _, enemy in ipairs(enemies) do
+				enemy.Model:Destroy()
+			end
+			enemies = {}
+			break
+		end
 		if spawnedCount >= total and #enemies == 0 then
 			break
 		end
@@ -323,7 +370,11 @@ local function waveLoop()
 	while true do
 		runWave(wave, cycle)
 		task.wait(WaveSpawner.INTERMISSION_SECONDS)
-		if wave >= WaveSpawner.MAX_WAVE then
+		if pendingSkipWave then
+			-- Cheat skip target wins; the cycle is unchanged.
+			wave = pendingSkipWave
+			pendingSkipWave = nil
+		elseif wave >= WaveSpawner.MAX_WAVE then
 			wave = 1
 			cycle += 1
 			for _, player in ipairs(players:GetPlayers()) do
@@ -344,6 +395,7 @@ end
 --   template = EnemyTemplate model,
 --   addXP = fn(profile, amount), addCoins = fn(profile, amount),
 --   saveProfile = fn(player, profile),
+--   cheatStates = CheatHandler's live per-player cheat table (god mode),
 -- }
 function WaveSpawner.init(context)
 	ctx = context
@@ -358,6 +410,7 @@ function WaveSpawner.getState()
 		EnemiesAlive = #enemies,
 		Spawned = spawnedCount,
 		Kills = waveKills,
+		PendingSkip = pendingSkipWave,
 	}
 end
 

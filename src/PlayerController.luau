@@ -26,6 +26,7 @@ local shadowBlade = ReplicatedStorage:WaitForChild("ShadowBlade")
 local Combat = require(shadowBlade:WaitForChild("Combat"))
 local Blades = require(shadowBlade:WaitForChild("Blades"))
 local SystemWindow = require(shadowBlade:WaitForChild("SystemWindow"))
+local CheatMenu = require(shadowBlade:WaitForChild("CheatMenu"))
 local remotes = shadowBlade:WaitForChild("Remotes")
 local attackRemote = remotes:WaitForChild("AttackPressed")
 local damageRemote = remotes:WaitForChild("DamageNumber")
@@ -151,7 +152,10 @@ local function doAttack()
 		return
 	end
 	lastAttackAt = now
-	local result = Combat.attack(comboState, now, baseDamage(), playerLevel(), 1, false)
+	-- Local combo preview only: the server runs its own copy with
+	-- the same cheat state and is authoritative for damage.
+	local cheat = CheatMenu.getState()
+	local result = Combat.attack(comboState, now, baseDamage(), playerLevel(), cheat.damageMult, cheat.oneHitKills)
 	attackRemote:FireServer(result.hitNumber)
 	if comboLabel then
 		local names = { "SLASH", "SLASH", "SLASH", "LAUNCHER", "SLAM + " .. blade.Special }
@@ -358,6 +362,9 @@ local function buildHud()
 	dodgeCooldownLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
 	dodgeCooldownLabel.Text = ""
 	dodgeCooldownLabel.Parent = dodgeButton
+
+	-- Hidden testing menu: version label top-left, 10 taps to open.
+	CheatMenu.init(hud)
 end
 
 -- ---------- character + input loops ----------

@@ -1,5 +1,5 @@
--- verify_arena.luau — Shadow Blade v0.2 arena verifier.
--- Reads build/shadow_blade_v0.2.rbxl back through CFrame and checks:
+-- verify_arena.luau — Shadow Blade v0.3 arena verifier.
+-- Reads build/shadow_blade_v0.3.rbxl back through CFrame and checks:
 -- zero non-Terrain parts at origin, all parts inside the arena
 -- bounds, spawn point present, no gaps in the floor, walls enclosing
 -- the bounds, torches/banners/pads present, lighting set, and all
@@ -12,7 +12,7 @@ local roblox = require("@lune/roblox")
 local Vector3 = roblox.Vector3
 
 local ROOT = "workspace/roblox-pilot/experiences/shadow-blade-roblox"
-local BUILD_PATH = ROOT .. "/build/shadow_blade_v0.2.rbxl"
+local BUILD_PATH = ROOT .. "/build/shadow_blade_v0.3.rbxl"
 local DUMP_PATH = ROOT .. "/build/verify_arena_dump.txt"
 
 local checks = 0
@@ -306,10 +306,11 @@ if shared then
 	check("Blades module embedded", shared:FindFirstChild("Blades") ~= nil and (shared:FindFirstChild("Blades") :: any).ClassName == "ModuleScript")
 	check("Combat module embedded", shared:FindFirstChild("Combat") ~= nil and (shared:FindFirstChild("Combat") :: any).ClassName == "ModuleScript")
 	check("SystemWindow module embedded", shared:FindFirstChild("SystemWindow") ~= nil and (shared:FindFirstChild("SystemWindow") :: any).ClassName == "ModuleScript")
+	check("CheatMenu module embedded", shared:FindFirstChild("CheatMenu") ~= nil and (shared:FindFirstChild("CheatMenu") :: any).ClassName == "ModuleScript")
 	local remotes = shared:FindFirstChild("Remotes")
 	check("Remotes folder present", remotes ~= nil)
 	if remotes then
-		for _, name in ipairs({ "AttackPressed", "DamageNumber", "WaveStarted", "WaveCleared" }) do
+		for _, name in ipairs({ "AttackPressed", "DamageNumber", "WaveStarted", "WaveCleared", "CheatAction", "CheatState" }) do
 			check("RemoteEvent " .. name, remotes:FindFirstChild(name) ~= nil)
 		end
 	end
@@ -320,6 +321,7 @@ check("ServerScriptService/ShadowBlade folder present", serverFolder ~= nil)
 if serverFolder then
 	check("DataStore module embedded", serverFolder:FindFirstChild("DataStore") ~= nil)
 	check("WaveSpawner module embedded", serverFolder:FindFirstChild("WaveSpawner") ~= nil)
+	check("CheatHandler module embedded", serverFolder:FindFirstChild("CheatHandler") ~= nil and (serverFolder:FindFirstChild("CheatHandler") :: any).ClassName == "ModuleScript")
 	local boot = serverFolder:FindFirstChild("ShadowBladeServer")
 	check("ShadowBladeServer script embedded", boot ~= nil and (boot :: any).ClassName == "Script")
 end
@@ -339,7 +341,7 @@ local function scanSource(inst, label)
 	end
 end
 if shared then
-	for _, name in ipairs({ "Blades", "Combat", "SystemWindow" }) do
+	for _, name in ipairs({ "Blades", "Combat", "SystemWindow", "CheatMenu" }) do
 		local m = shared:FindFirstChild(name)
 		if m then
 			scanSource(m, name)
@@ -347,7 +349,7 @@ if shared then
 	end
 end
 if serverFolder then
-	for _, name in ipairs({ "DataStore", "WaveSpawner", "ShadowBladeServer" }) do
+	for _, name in ipairs({ "DataStore", "WaveSpawner", "CheatHandler", "ShadowBladeServer" }) do
 		local m = serverFolder:FindFirstChild(name)
 		if m then
 			scanSource(m, name)

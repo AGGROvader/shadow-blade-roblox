@@ -38,17 +38,22 @@ than its buy-in. No mechanic may require risking more than $1 to play.
   sword animations (hop on hits 4–5 only); no fail state; no
   save on leave.
 
-## v0.3 — Blades + drops + bosses
+## v0.3 — Blades + drops + bosses + hidden testing menu
 
 - Blade drop system (rarity rolls, first-kill guaranteed Rare+ drop).
 - Inventory bottom sheet: BLADES / GEAR tabs, Equip Visual toggle.
 - Spin wheel (earned coins only).
 - Boss every 10 waves with named visible gear drops.
 - System-window cards after each wave.
+- Hidden testing menu (DONE 2026-12-01, tap version label 10x):
+  unlock all blades at Legendary, coins +10,000 / +1,000,000 /
+  infinite, damage multiplier slider x1–x100, god mode, one-hit
+  kills, wave skip 1–9, max level 99, reset cheats. BOSS RUSH is
+  wired but returns "wave-10 boss lands in v0.3" until the boss
+  itself exists. Place file: `build/shadow_blade_v0.3.rbxl`.
 
 ## v0.4 — Passes + publish
 
 - Game passes: cosmetics, 2x coins, exclusive blades.
-- Hidden testing menu (tap version 5x).
 - Style shift: medieval → dark anime hunter glow as waves climb.
 - Publish (owner's word only) and playtest.
